@@ -1,0 +1,143 @@
+技术架构方案
+桌面应用：基于 WPF + .NET 8 的 Windows 桌面应用，负责UI、动画、养成逻辑等。
+
+AI 微服务：一个独立的 Node.js + TypeScript 服务，封装 claude-code-sdk-ts，接入大模型为deepseek-v4-flash 。
+
+通信机制：WPF 应用与 Node.js 服务通过 本地 HTTP API 或 WebSocket 进行通信。
+
+进程管理：WPF 应用负责启动、监控和关闭这个 Node.js 子进程。
+
+claude-code-sdk-ts 核心能力
+根据官方文档，SDK 具备以下关键特性：
+
+多模型支持：支持 Anthropic Direct、AWS Bedrock、Google Vertex、Azure Foundry 四种 AI 服务提供商。
+
+内置工具：提供 Bash（执行命令）、文件读写、Glob、Grep、WebFetch、WebSearch 等 8 个内置工具。
+
+MCP 协议集成：可连接任何 MCP（模型上下文协议） 兼容的工具服务器。
+
+双 API 模式：支持 send()（非流式）和 stream()（流式）两种调用方式。
+
+权限系统：提供 auto、manual、plan、bypass 四种权限模式。
+
+对话管理：自动管理消息历史、Token 追踪和上下文压缩。
+
+AI 微服务功能需求
+你需要开发的 Node.js 微服务应提供以下 API 端点：
+
+1. 对话接口
+非流式对话：POST /api/chat
+
+入参：prompt (用户消息), sessionId (可选，用于多轮对话), systemPrompt (可选，角色设定)
+
+出参：{ reply: string, sessionId: string, usage?: object }
+
+对应 SDK 方法：sdk.send()
+
+流式对话：POST /api/chat/stream (或 WebSocket)
+
+功能：逐字返回 AI 回复，实现打字机效果
+
+对应 SDK 方法：sdk.stream()
+
+2. 会话管理接口
+创建会话：POST /api/session —— 创建新对话会话
+
+获取历史：GET /api/session/{sessionId}/history —— 获取对话历史
+
+清空会话：DELETE /api/session/{sessionId} —— 清空指定会话
+
+3. 工具与能力接口
+获取可用工具：GET /api/tools —— 列出当前可用的工具列表
+
+执行工具：POST /api/tool/execute —— 手动触发特定工具（如 WebSearch）
+
+4. 配置接口
+更新模型：POST /api/config/model —— 切换使用的模型
+
+更新权限：POST /api/config/permission —— 修改权限模式
+
+VPet 端集成需求
+进程生命周期管理
+
+启动：应用启动时，自动检测并启动 Node.js 微服务进程。
+
+监控：监听进程状态，意外退出时自动重启。
+
+关闭：应用退出时，优雅地关闭子进程。
+
+AI 服务客户端
+
+封装一个 AiServiceClient 类，负责与 Node.js 微服务的 HTTP/WebSocket 通信。
+
+提供 ChatAsync, ChatStreamAsync, CreateSession, ClearSession 等方法。
+
+UI 交互
+
+在 VPet 主界面增加对话输入框和聊天气泡显示区域。
+
+支持快捷键（如双击宠物）唤起对话窗口。
+
+支持流式显示 AI 回复，呈现打字机效果。
+
+角色设定
+
+允许用户在设置界面配置 System Prompt，定义宠物的性格、背景和说话风格。
+
+在调用对话接口时，将 System Prompt 作为参数传入。
+
+状态联动
+
+AI 回复后，根据回复内容（情感分析）调整宠物的心情值等属性。
+
+触发相应的动画反馈（如开心、思考、说话等）。
+
+?非功能需求
+类别	需求	说明
+性能	内存占用	空闲时 WPF < 150MB，Node.js 微服务 < 100MB
+CPU 占用	空闲时 < 5%
+响应时间	非流式 < 3秒，流式首字延迟 < 1秒
+启动时间	整体应用启动 < 5秒
+可靠性	进程守护	Node.js 服务崩溃后自动重启
+请求超时	单次对话请求超时时间 30秒
+降级方案	API 不可用时，使用本地预设回复列表
+兼容性	操作系统	Windows 10 (1809+) 和 Windows 11
+.NET 运行时	.NET 8 Desktop Runtime
+Node.js	Node.js 18+
+可维护性	日志记录	WPF 和 Node.js 服务分别记录运行日志
+配置管理	支持通过配置文件或 UI 修改 AI 相关配置
+开发计划与里程碑
+阶段	周期	核心任务	产出物
+阶段一：技术验证	第1周	1. 搭建 Node.js 开发环境
+2. 编写 claude-code-sdk-ts 调用测试脚本
+3. 验证流式/非流式对话、工具调用	可运行的 SDK 测试脚本
+阶段二：微服务开发	第2-3周	1. 创建 Node.js + Express 微服务项目
+2. 实现对话、会话管理等 API 端点
+3. 实现进程管理与日志	可独立运行的 AI 微服务
+阶段三：VPet 集成	第4-5周	1. 在 VPet 中实现进程生命周期管理
+2. 实现 AiServiceClient 通信类
+3. 开发对话 UI（输入框、气泡）	集成 AI 对话的 VPet 原型
+阶段四：功能增强	第6-7周	1. 实现流式对话（打字机效果）
+2. 实现角色设定与状态联动
+3. 实现工具调用（如 WebSearch）	功能完整的 AI 桌宠
+阶段五：测试与发布	第8-9周	1. 功能测试与 Bug 修复
+2. 性能优化
+3. 打包与安装程序制作	可发布的正式版本
+风险与应对
+风险	影响	应对措施
+Node.js 微服务启动失败	AI 功能完全不可用	实现自动重试机制；提供手动重启入口；降级到预设回复
+API 调用费用过高	长期运营成本	支持用户自备 API Key；提供使用量统计和限额设置
+claude-code-sdk-ts 版本更新	接口不兼容	锁定 SDK 版本；关注官方更新日志；设计抽象层隔离变化
+进程间通信延迟	对话体验卡顿	优先使用 WebSocket 长连接；优化消息序列化
+本地模型运行资源不足	无法使用本地模型	明确标注硬件要求；提供云端 API 作为默认方案
+参考资源
+claude-code-sdk-ts NPM 包：https://www.npmjs.com/package/claude-code-sdk-ts[reference:19]
+
+@lasercat/claude-code-sdk-ts：https://www.npmjs.com/package/@lasercat/claude-code-sdk-ts[reference:20]
+
+Claude Agent SDK 官方文档：https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk[reference:21]
+
+VPet 主仓库：https://github.com/LorisYounger/VPet
+
+MCP 协议文档：https://modelcontextprotocol.io[reference:22]
+
