@@ -214,35 +214,38 @@ public partial class MainWindow : Window
 
     // ── Drag / throw / click (on the pet body) ────────────────
 
-    private void PetImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount >= 2)
         {
             // Double-click → toggle chat; cancel any in-progress drag.
             _dragging = false;
-            PetImage.ReleaseMouseCapture();
+            ReleaseMouseCapture();
             ToggleChat();
             e.Handled = true;
             return;
         }
 
+        // Don't hijack a drag when the user clicks a text box / button (chat input).
+        if (e.OriginalSource is TextBox or Button or PasswordBox or ComboBox) return;
+
         // Begin manual drag (so we can measure release velocity for throwing).
         _dragging = true;
-        _dragStartScreen = PetImage.PointToScreen(e.GetPosition(PetImage));
+        _dragStartScreen = PointToScreen(e.GetPosition(this));
         _dragStartWin = new Point(Left, Top);
         _dragLastScreen = _dragStartScreen;
         _dragLastTime = DateTime.Now;
         _dragVelocity = new Vector(0, 0);
-        PetImage.CaptureMouse();
+        CaptureMouse();
         _physics?.Pause();
         e.Handled = true;
     }
 
-    private void PetImage_MouseMove(object sender, MouseEventArgs e)
+    private void Window_MouseMove(object sender, MouseEventArgs e)
     {
         if (!_dragging) return;
 
-        var cur = PetImage.PointToScreen(e.GetPosition(PetImage));
+        var cur = PointToScreen(e.GetPosition(this));
         var now = DateTime.Now;
         var dt = (now - _dragLastTime).TotalSeconds;
         if (dt > 0.005)
@@ -258,14 +261,14 @@ public partial class MainWindow : Window
         Top = _dragStartWin.Y + (cur.Y - _dragStartScreen.Y);
     }
 
-    private void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void Window_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_dragging) return;
         _dragging = false;
-        PetImage.ReleaseMouseCapture();
+        ReleaseMouseCapture();
         _physics?.Resume();
 
-        var moved = (PetImage.PointToScreen(e.GetPosition(PetImage)) - _dragStartScreen).Length;
+        var moved = (PointToScreen(e.GetPosition(this)) - _dragStartScreen).Length;
         if (moved < 5)
         {
             // Treat as a click: pull from edge if clinging, otherwise poke.
@@ -282,7 +285,7 @@ public partial class MainWindow : Window
 
     private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        e.Handled = true; // handled via ClickCount in PetImage down
+        e.Handled = true; // handled via ClickCount in Window down
     }
 
     private void ToggleChat()
