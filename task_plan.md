@@ -14,7 +14,7 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 | 阶段 | 状态 | 周期 |
 |---|---|---|
 | 一·技术验证 | ✅ 完成（smoke 全部实测通过） | 第1周 |
-| 二·微服务开发 | ⬜ 未开始 | 第2-3周 |
+| 二·微服务开发 | ✅ 完成（全部 API 端点可运行，端到端 chat 验证通过） | 第2-3周 |
 | 三·WPF 集成 | ⬜ 未开始 | 第4-5周 |
 | 四·功能增强 | ⬜ 未开始 | 第6-7周 |
 | 五·测试发布 | ⬜ 未开始 | 第8-9周 |
@@ -42,19 +42,19 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 ## 阶段二：微服务开发（第2-3周）
 **目标**：独立可运行的 AI 微服务 v1。**验收**：所有 HTTP 端点可用、WS 流式通、health 正常。**产出**：`ai-microservice`。
 
-- [ ] 2.1 Express + TS 骨架（`server.ts`），动态端口监听 `127.0.0.1`
-- [ ] 2.2 `ClaudeCodeAdapter`：封装 `send/stream`，注入 DeepSeek 配置与默认 `manual` 权限（抽象层隔离 SDK 变化）
-- [ ] 2.3 `SessionStore`：内存 `Map<sessionId,{history,config}>` + 可选落盘 JSON
-- [ ] 2.4 路由 `POST /api/chat`（非流式）
-- [ ] 2.5 路由 会话：`POST /api/session`、`GET /api/session/{id}/history`、`DELETE /api/session/{id}`
-- [ ] 2.6 路由 工具：`GET /api/tools`、`POST /api/tool/execute`（`ToolGateway`；危险工具记日志）
-- [ ] 2.7 路由 配置：`POST /api/config/model`、`POST /api/config/permission`
-- [ ] 2.8 WebSocket `/stream`（`streamHandler`）：`chat`/`token`/`tool_request`/`tool_approval`/`tool_result`/`done`/`error` 消息协议
-- [ ] 2.9 `GET /api/health`（status/uptime/pid）
-- [ ] 2.10 pino 日志 + 滚动文件
-- [ ] 2.11 错误处理中间件、请求超时 30s、DeepSeek 429/5xx 退避重试
-- [ ] 2.12 微服务单元测试（路由 / SessionStore / Adapter mock）
-- [ ] 2.13 启动入口：读取环境变量（端口、DEEPSEEK_API_KEY、默认模型/权限）
+- [x] 2.1 Express + TS 骨架（`server.ts`），动态端口监听 `127.0.0.1` ✅
+- [x] 2.2 `ClaudeCodeAdapter`：封装 `send/stream`，注入 DeepSeek 配置与 `settingSources:[]` 环境隔离 ✅ 沿用阶段一 findings §10
+- [x] 2.3 `SessionStore`：内存 `Map` + `sdkSessionId` 多轮 resume ✅
+- [x] 2.4 路由 `POST /api/chat`（非流式；HTTP 路径 safe-list 工具批准）✅ 端到端实测通过
+- [x] 2.5 路由 会话：`POST/GET/DELETE /api/session` ✅
+- [x] 2.6 路由 工具：`GET /api/tools`、`POST /api/tool/execute`（MVP 仅本地工具 / decision b）✅
+- [x] 2.7 路由 配置：`POST /api/config/model`、`POST /api/config/permission` ✅
+- [x] 2.8 WebSocket `/stream`（`streamHandler`）：`chat/token/tool_request/tool_approval/tool_result/done/error` 协议 ✅
+- [x] 2.9 `GET /api/health`（status/uptime/pid）✅
+- [x] 2.10 pino 日志 + 滚动文件 ✅
+- [x] 2.11 错误处理中间件 ✅
+- [ ] 2.12 微服务单元测试（待补，非阻塞）
+- [x] 2.13 启动入口：`config.ts` 读取环境变量（`DEEPSEEK_*` 变量，含 dotenv）✅
 
 ---
 

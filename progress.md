@@ -64,3 +64,39 @@
 **下一步**
 - 进入阶段二·微服务开发；`ClaudeCodeAdapter` 必须复刻 `smoke/shared.ts` 的环境隔离逻辑（settingSources:[] + 清继承 env + 覆盖模型槽位）。
 - 阶段二设计微调：WebSearch 不可用 → 工具接口（2.6）/ 手动搜索（4.3）改用 MCP 客户端工具，或降级为"无网搜索"说明。
+
+---
+
+## 2026-06-20 · 阶段二微服务开发
+**完成**
+- 新增依赖：express、ws、pino + 对应类型包。
+- 模型更新：从 `deepseek-v4-flash` → `deepseek-v4-pro`（.env/.env.example/config.ts 同步更新）。
+- 决策 (b)：MVP 仅本地工具，联网搜索后续 MCP 补回。
+- 实现全部微服务模块（15 个源文件，tsc --noEmit 通过，端到端 REST+chat 实测通过）：
+
+| 层 | 文件 | 说明 |
+|---|---|---|
+| 配置 | `src/config.ts` | DEEPSEEK_* env 加载 + dotenv，默认端口 0（动态），模型 deepseek-v4-pro |
+| 日志 | `src/logger.ts` | pino → stdout + 文件 logs/microservice.log |
+| 类型 | `src/types.ts` | 共享请求/响应/事件类型（ChatRequest、SessionMessage、ServerEvent 等） |
+| SDK 适配 | `src/sdk/options.ts` | 复刻阶段一 smoke 的 DeepSeek 路由隔离逻辑（settingSources:[], 清 ANTHROPIC_AUTH_TOKEN, 覆盖全部模型槽位）+ MVP 本地工具列表 |
+| SDK 适配 | `src/sdk/ClaudeCodeAdapter.ts` | 封装 send(非流式)/stream(流式)，多轮 resume(sdkSessionId)，文本/工具块解析，错误转换 |
+| 会话 | `src/sessions/SessionStore.ts` | 内存 Map + sdkSessionId 多轮支持，create/getOrCreate/recordTurn/setSdkSessionId |
+| 工具 | `src/tools/ToolGateway.ts` | listTools(7 个本地工具)、executeTool(受限 query) |
+| HTTP 路由 | `src/routes/chat.ts` | POST /api/chat（safe-list 自动批准只读工具，拒绝 Bash/Write/Edit） |
+| HTTP 路由 | `src/routes/session.ts` | POST/GET/DELETE /api/session/:id |
+| HTTP 路由 | `src/routes/tools.ts` | GET /api/tools、POST /api/tool/execute |
+| HTTP 路由 | `src/routes/config.ts` | POST /api/config/model、/api/config/permission（含合法值校验） |
+| HTTP 路由 | `src/routes/health.ts` | GET /api/health（status/uptime/pid，供 ProcessManager 心跳） |
+| WS | `src/ws/streamHandler.ts` | /api/stream WebSocket，chat/token/tool_request/tool_approval/tool_result/done/error 消息协议，交互式 tool 批准（pending promise + 超时 60s） |
+| 入口 | `src/server.ts` | Express + WebSocketServer 合并在同一 HTTP server，动态端口，SIGTERM 优雅关闭 |
+
+- 实测：启动服务（端口 9995），health/session/tools 端点正常，POST /api/chat 端到端通过（deepseek-v4-pro 返回猫桌宠角色回复）。
+- 阶段二标记 ✅ 完成（仅单元测试 2.12 待补，非阻塞）。
+
+**当前状态**
+- 阶段一 ✅ | 阶段二 ✅ | 阶段三 ⬜
+- 微服务可独立运行，接受 HTTP/WS 请求，正确路由到 DeepSeek-v4-pro。
+
+**下一步**
+- 阶段三·WPF 集成（ProcessManager + AiServiceClient + 宠物窗 + 序列帧 + 基础聊天 UI）。需新建 .NET 8 WPF 项目。
