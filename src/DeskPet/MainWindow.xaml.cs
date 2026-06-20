@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,14 +20,11 @@ public partial class MainWindow : Window
     private ProcessManager? _pm;
     private AiServiceClient? _ai;
     private SpriteAnimator? _animator;
+    private IdleBehavior? _idle;
     private PetState? _pet;
     private string _sessionId = "";
 
-    /// <summary>Exe directory (absolute), used as root for all file paths.</summary>
     private readonly string _baseDir;
-
-    /// <summary>Span of frames already loaded (belt-and-suspenders).</summary>
-    private bool _framesLoaded;
 
     public MainWindow()
     {
@@ -68,25 +66,56 @@ public partial class MainWindow : Window
 
     private async Task OnLoadedAsync()
     {
-        // 1. Sprite animation — absolute sprites dir, generate placeholder PNGs if missing
+        // 1. Sprites — procedural cat expressions (10 states × 2–4 frames)
         var spritesDir = Path.Combine(_baseDir, "assets", "sprites");
-        Directory.CreateDirectory(spritesDir);
-
         _animator = new SpriteAnimator(spritesDir, fps: 6);
-        GeneratePlaceholderFrames();
+        CatSpriteGenerator.GenerateAll(spritesDir);
+
+        // Load all generated states
+        foreach (var state in new[] { "idle","happy","thinking","talking","sleeping","surprised","love","sit","walk","blink" })
+        {
+            var frames = new System.Collections.Generic.List<string>();
+            var stateDir = Path.Combine(spritesDir, state);
+            if (Directory.Exists(stateDir))
+                frames.AddRange(Directory.GetFiles(stateDir, "*.png").OrderBy(f => f));
+            if (frames.Count > 0)
+                _animator.LoadState(state, frames.Select(f => Path.GetFileName(f)!));
+        }
+
         _animator.Start();
         _animator.PropertyChanged += (_, _) =>
         {
             Dispatcher.Invoke(() =>
-            {
-                if (_animator.CurrentFrame != null)
-                    PetImage.Source = _animator.CurrentFrame;
-            });
+            { if (_animator.CurrentFrame != null) PetImage.Source = _animator.CurrentFrame; });
         };
         PetImage.Source = _animator.CurrentFrame;
-        _framesLoaded = true;
+        // 2. Idle behaviors — autonomous blinking, walking, sitting, emotions
+        _idle = new IdleBehavior(_animator, intervalSec: 4.0);
+        _idle.OnStateChange += state =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (_animator.HasState(state))
+                    _animator.CurrentState = state;
+            });
+        };
+        _idle.OnMove += (dx, dy) =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                var newLeft = Math.Max(0, Math.Min(
+                    SystemParameters.WorkArea.Width - Width,
+                    Left + dx));
+                var newTop = Math.Max(0, Math.Min(
+                    SystemParameters.WorkArea.Height - Height,
+                    Top + dy));
+                Left = newLeft;
+                Top = newTop;
+            });
+        };
+        _idle.Start();
 
-        // 2. Pet state
+        // 3. Pet state
         _pet = new PetState();
         _pet.StartDecay();
 
@@ -166,8 +195,16 @@ public partial class MainWindow : Window
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2) { ToggleChat(); e.Handled = true; }
-        else DragMove();
+        if (e.ClickCount == 2)
+        {
+            ToggleChat();
+            e.Handled = true;
+        }
+        else if (e.ClickCount == 1)
+        {
+            _idle?.Poke(); // surprise reaction on single click
+            DragMove();
+        }
     }
 
     private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -276,7 +313,8 @@ public partial class MainWindow : Window
                 var result = MoodEngine.Analyse(reply);
                 _pet?.AdjustMood(result.MoodDelta);
                 var animState = MoodEngine.ToAnimationState(result.Emotion);
-                Dispatcher.Invoke(() => _animator!.CurrentState = animState);
+                if (_animator!.HasState(animState))
+                    Dispatcher.Invoke(() => _animator.CurrentState = animState);
                 Log.Information("MoodEngine: emo={Emo} delta={Delta} newMood={Mood} anim={Anim}",
                     result.Emotion, result.MoodDelta, _pet?.Mood, animState);
             }
@@ -344,64 +382,4 @@ public partial class MainWindow : Window
         return tb;
     }
 
-    // ── placeholder sprite frames ────────────────────────────
-
-    private void GeneratePlaceholderFrames()
-    {
-        if (_framesLoaded) return;
-        var dir = Path.Combine(_baseDir, "assets", "sprites");
-        Directory.CreateDirectory(dir);
-
-        foreach (var state in new[] { "idle", "happy", "thinking", "talking", "sleeping" })
-        {
-            var files = new System.Collections.Generic.List<string>();
-            for (var i = 0; i < 4; i++)
-            {
-                var fileName = $"{state}_{i}.png";
-                var path = Path.Combine(dir, fileName);
-                if (!File.Exists(path))
-                    CreatePlaceholderFrame(state, i, path);
-                files.Add(fileName);
-            }
-            _animator?.LoadState(state, files);
-        }
-    }
-
-    private static void CreatePlaceholderFrame(string state, int index, string path)
-    {
-        const int w = 80, h = 80;
-        var bmp = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-        var pixels = new byte[w * h * 4];
-
-        var colors = state switch
-        {
-            "idle" => (r: 200, g: 200, b: 240),
-            "happy" => (r: 240, g: 220, b: 120),
-            "thinking" => (r: 180, g: 200, b: 240),
-            "talking" => (r: 220, g: 240, b: 200),
-            "sleeping" => (r: 160, g: 160, b: 180),
-            _ => (r: 200, g: 200, b: 200),
-        };
-
-        for (var y = 0; y < h; y++)
-        {
-            for (var x = 0; x < w; x++)
-            {
-                var offset = (y * w + x) * 4;
-                var r = (byte)Math.Clamp(colors.r + (state == "idle" ? (int)(y * 0.3) : 0) + index * 12, 0, 255);
-                var g = (byte)Math.Clamp(colors.g + (state == "happy" ? (int)(y * 0.2) : 0), 0, 255);
-                var b = (byte)Math.Clamp(colors.b + index * 10, 0, 255);
-                pixels[offset] = b;
-                pixels[offset + 1] = g;
-                pixels[offset + 2] = r;
-                pixels[offset + 3] = 255;
-            }
-        }
-
-        bmp.WritePixels(new Int32Rect(0, 0, w, h), pixels, w * 4, 0);
-        using var fs = new FileStream(path, FileMode.Create);
-        var enc = new PngBitmapEncoder();
-        enc.Frames.Add(BitmapFrame.Create(bmp));
-        enc.Save(fs);
-    }
 }
