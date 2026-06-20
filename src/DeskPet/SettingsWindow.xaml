@@ -1,0 +1,30 @@
+<Window x:Class="DeskPet.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="桌宠设置" Height="340" Width="420"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="DeepSeek API Key (必填)" FontWeight="Bold" Margin="0,4,0,2"/>
+        <TextBox Grid.Row="1" x:Name="ApiKeyBox" Margin="0,0,0,8" Height="26"/>
+
+        <TextBlock Grid.Row="2" Text="基准地址 (Anthropic 兼容端点)" Margin="0,0,0,2"/>
+        <TextBox Grid.Row="3" x:Name="BaseUrlBox" Text="https://api.deepseek.com/anthropic" Margin="0,0,0,8" Height="26"/>
+
+        <TextBlock Grid.Row="4" Text="模型" Margin="0,0,0,2"/>
+        <TextBox Grid.Row="5" x:Name="ModelBox" Text="deepseek-v4-pro" Margin="0,0,0,8" Height="26"/>
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="取消" Width="70" Height="28" Margin="0,0,8,0" Click="Cancel_Click" IsCancel="True"/>
+            <Button Content="保存" Width="70" Height="28" Click="Save_Click" IsDefault="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

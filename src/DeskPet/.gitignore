@@ -1,0 +1,10 @@
+## .NET build artifacts
+bin/
+obj/
+
+## User-specific
+*.user
+*.suo
+
+## VS
+.vs/

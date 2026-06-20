@@ -1,0 +1,64 @@
+<Window x:Class="DeskPet.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="桌宠" Height="240" Width="400"
+        WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" Topmost="True"
+        ShowInTaskbar="True" ResizeMode="CanResizeWithGrip"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        MouseDoubleClick="Window_MouseDoubleClick">
+
+    <Grid>
+        <!-- Pet sprite image -->
+        <Image x:Name="PetImage"
+               Width="160" Height="160"
+               HorizontalAlignment="Center" VerticalAlignment="Top"
+               Margin="0,10,0,0"
+               Stretch="Uniform"
+               RenderOptions.BitmapScalingMode="Fant"/>
+
+        <!-- Chat panel (toggle with double-click or hotkey) -->
+        <Border x:Name="ChatPanel"
+                Background="#F4F4F4EE" CornerRadius="8"
+                BorderBrush="#CCCCCC" BorderThickness="1"
+                Width="360" Height="180"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="0,0,0,4"
+                Visibility="Collapsed">
+            <Grid Margin="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <ScrollViewer x:Name="MessageScroller" Grid.Row="0"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="MessageStack"/>
+                </ScrollViewer>
+
+                <Border Grid.Row="1" Margin="0,4,0,0"
+                        Background="White" CornerRadius="4"
+                        BorderBrush="#DDD" BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="ChatInput" Grid.Column="0"
+                                 BorderThickness="0" Padding="6,4"
+                                 TextWrapping="Wrap" AcceptsReturn="False"
+                                 KeyDown="ChatInput_KeyDown"/>
+                        <Button x:Name="SendBtn" Grid.Column="1"
+                                Content="发送" Width="50" Height="28"
+                                Margin="0,2,4,2" Click="SendBtn_Click"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock x:Name="StatusBar" Grid.Row="1"
+                           Text="AI 就绪" FontSize="10"
+                           Foreground="#888" Margin="0,-14,0,0"
+                           HorizontalAlignment="Left" VerticalAlignment="Bottom"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
