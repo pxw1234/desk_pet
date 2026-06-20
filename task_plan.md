@@ -13,7 +13,7 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 ## 阶段进度总览
 | 阶段 | 状态 | 周期 |
 |---|---|---|
-| 一·技术验证 | 🔄 进行中（脚本就绪，待真实 Key 实跑） | 第1周 |
+| 一·技术验证 | ✅ 完成（smoke 全部实测通过） | 第1周 |
 | 二·微服务开发 | ⬜ 未开始 | 第2-3周 |
 | 三·WPF 集成 | ⬜ 未开始 | 第4-5周 |
 | 四·功能增强 | ⬜ 未开始 | 第6-7周 |
@@ -27,14 +27,15 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 - [x] 1.1 建立 monorepo 骨架：`src/DeskPet`、`src/ai-microservice`、`assets/sprites`、`packaging/`
 - [x] 1.2 初始化 Node 项目：`package.json`、`tsconfig.json`（ESLint/Prettier 待补，非阻塞）
 - [x] 1.3 安装官方 SDK —— **实测修正为 `@anthropic-ai/claude-agent-sdk@0.3.183`**（原 `claude-code-sdk` 包名不存在）
-- [~] 1.4 smoke 非流式：`smoke/smoke-send.ts` 已写 + typecheck 通过，**待真实 Key 实跑**
-- [~] 1.5 smoke 流式：`smoke/smoke-stream.ts` 已写（含 ttft 测量），**待真实 Key 实跑**
-- [~] 1.6 smoke 工具：`smoke/smoke-tool.ts` 已写（WebSearch + canUseTool），**待真实 Key 实跑**
-- [x] 1.7 接入细节回填 `findings.md`（§1–§3，含双模型映射 gotcha）
-- [x] 1.8 `manual` 批准流程已确认：SDK `canUseTool` 回调返回 `{behavior:'allow'|'deny'}`；"manual"=SDK `'default''`（见 findings §3）
+- [x] 1.4 smoke 非流式 ✅ 实测通过（`deepseek-v4-flash`，返回完整中文回复）
+- [x] 1.5 smoke 流式 ✅ 实测通过（逐 token 打字机 OK）；**ttft≈1667ms，超 <1s 目标 → 阶段五优化**
+- [x] 1.6 smoke 工具 ✅ 机制通过 / ⚠️ WebSearch 不可用（执行报 ZodError，见 findings §4）
+- [x] 1.7 接入细节回填 `findings.md`（§1–§4、§10）
+- [x] 1.8 `manual` 批准流程 ✅ 实测：`canUseTool` 钩子触发 18 次并正确 allow/deny
 
-> ✅ 风险点（官方 SDK API 形态）已解决：见 `findings.md` §3。已反向校正 2.2/2.8 设计（systemPrompt 注入、canUseTool=WS 批准钩子、PermissionMode 映射）。
-> ⏳ 待用户提供 `DEEPSEEK_API_KEY` 后实跑三个 smoke 脚本完成验收。
+> ✅ 风险点（官方 SDK API 形态）已解决：见 `findings.md` §3。
+> ✅ 环境路由坑（GLM 会话劫持）已解决：`settingSources:[]` + 独立 `DEEPSEEK_*` 变量 + 清除继承的 Anthropic env，见 findings §10。**阶段二 ClaudeCodeAdapter 必须沿用此逻辑。**
+> ⚠️ 设计需补 caveat：服务端工具（WebSearch/WebFetch）经 DeepSeek 可能不可用 → 建议用 MCP 客户端搜索工具替代（影响 2.6/4.3）。
 
 ---
 

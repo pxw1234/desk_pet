@@ -42,3 +42,25 @@
 **下一步**
 - 用户：在 `src/ai-microservice/.env` 填入 `DEEPSEEK_API_KEY`，依次跑 `npm run smoke:send` / `smoke:stream` / `smoke:tool`。
 - 我（拿到实跑结果后）：把首字延迟、工具兼容性等实测值回填 findings §4，关闭阶段一，进入阶段二。
+
+---
+
+## 2026-06-20 · 阶段一 smoke 实测会话（关键）
+**完成**
+- 用用户提供的 DeepSeek Key 实跑三个 smoke，排除了**两个重大坑**才跑通：
+  1. 坑 A：`shared.ts` 误读全局 `ANTHROPIC_BASE_URL`（本机=智谱），且 dotenv 不覆盖已存在 env → 改用独立 `DEEPSEEK_*` 变量。
+  2. 坑 B（最大）：`~/.claude/settings.json` 的 env 块强制 GLM/智谱路由，叠加进子进程覆盖 `options.env` → 加 `Options.settingSources=[]`（SDK 隔离模式）解决。
+- 写 `smoke/debug-proxy.ts` 捕获实际请求，定位到 SDK 打的是 `open.bigmodel.cn`（智谱）而非 DeepSeek。
+- 实测结论（全部回填 findings §4/§10）：
+  - 非流式 ✅、流式 ✅（ttft≈1667ms，超 1s 目标）。
+  - canUseTool 钩子 ✅ 触发 18 次（manual 批准机制可用）。
+  - WebSearch ⚠️ 执行报 ZodError（服务端工具经 DeepSeek 不可用）→ 设计需补 caveat，建议 MCP 客户端搜索替代。
+  - DeepSeek 端点对模型名极宽容（多别名 + claude-* 均映射到 deepseek-v4-flash）。
+- 阶段一标记 ✅ 完成。
+
+**安全提醒**
+- 用户提供 Key 曾在对话暴露 + 写入 `.env`（gitignored）。**验证后请在 DeepSeek 后台轮换该 Key**。
+
+**下一步**
+- 进入阶段二·微服务开发；`ClaudeCodeAdapter` 必须复刻 `smoke/shared.ts` 的环境隔离逻辑（settingSources:[] + 清继承 env + 覆盖模型槽位）。
+- 阶段二设计微调：WebSearch 不可用 → 工具接口（2.6）/ 手动搜索（4.3）改用 MCP 客户端工具，或降级为"无网搜索"说明。

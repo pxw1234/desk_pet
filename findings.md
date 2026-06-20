@@ -50,11 +50,29 @@ SDK 真实值：`'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'don
 - `SDKResultMessage`（`type:'result'`，subtype `success|error`）：含 `result`(最终文本)、`usage`、`total_cost_usd`、`session_id`、`num_turns`、`duration_ms`、`ttft_ms`、`permission_denials`。
 - 工具结果以 `type:'user'` 消息的 `tool_result` 块回流。
 
-## 4. 待实测项（阶段一 smoke 运行时确认）
-- [ ] smoke:send / smoke:stream / smoke:tool 三个脚本用真实 DeepSeek Key 实跑通过（脚本已写并 typecheck 通过）。
-- [ ] DeepSeek 端点对 `deepseek-v4-flash` + 工具调用的实际兼容性（尤其是 WebSearch 流式）。
-- [ ] 首字延迟实测值（目标 <1s）。
-- [ ] `canUseTool` 在 `default` 模式下的真实触发时序（决定 WS 协议时序）。
+## 4. 阶段一 smoke 验证结果【2026-06-20 实测，全部通过（含 caveat）】
+- [x] **smoke:send（非流式）✅** — `query()` 调通 DeepSeek，返回完整中文回复，`subtype=success`，有 `session_id`。
+- [x] **smoke:stream（流式）✅** — `includePartialMessages:true` 逐 token 正常，打字机效果 OK。**首字延迟 ttft≈1667ms（SDK 上报）/ 2416ms（实测含 spawn）**，**超过 <1s 目标**（冷启动 spawn 占大头；微服务常驻子进程后可改善，列为阶段五优化项）。
+- [x] **smoke:tool（工具调用 + manual 批准）✅ 机制可用 / ⚠️ WebSearch 不可用**：
+  - `canUseTool` 钩子**实测触发 18 次**，对 `WebSearch({query})` 每次正确返回 `allow` —— **manual 批准机制完全可用**（决定 WS `tool_request`↔`tool_approval` 协议可行）。
+  - 但 WebSearch **执行**时报 `ZodError`（9 次）、`denials=6`：Claude Code 的服务端搜索工具经 DeepSeek 路由不可用。**设计需补 caveat**：「全能力」中服务端工具（WebSearch/WebFetch）可能不可用，建议改用 MCP 客户端搜索工具替代。
+- [x] DeepSeek 端点**对模型名极宽容**：curl 实测 `deepseek-chat`/`deepseek-v4-flash`/`deepseek-coder` 甚至 `claude-3-5-haiku-*` 都被接受并映射到 `deepseek-v4-flash`。因此阶段一早期的"模型不存在"错误**并非模型名问题**，而是环境路由问题（见 §10）。
+
+## 10. 关键运营要点：环境路由隔离【阶段一最大坑】
+**现象**：smoke 一律报 `[1211][模型不存在]`，错误格式实为 GLM/智谱格式（非 DeepSeek 的 JSON error）。
+
+**根因**：本机 Claude Code 经 GLM/智谱运行，`~/.claude/settings.json` 的 `env` 块强制：
+```
+ANTHROPIC_AUTH_TOKEN=<GLM 令牌>  ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic  ANTHROPIC_MODEL=glm-5.2 ...
+```
+Claude Code 启动子进程时**叠加该 settings env，覆盖 `options.env`**；且 dotenv **不覆盖已存在的 `process.env`**。二者叠加导致 SDK 实际打智谱、用 GLM 令牌，于是 `deepseek-*`"模型不存在"。
+
+**解法（已写入 `smoke/shared.ts`，阶段二微服务必须沿用）**：
+1. `Options.settingSources = []`（SDK 隔离模式，不读任何文件系统 settings）。
+2. base URL/Key 用**独立变量名** `DEEPSEEK_BASE_URL`/`DEEPSEEK_API_KEY`，**不要读 `ANTHROPIC_BASE_URL`**。
+3. 构建 `options.env` 时先 `delete` 继承的 `ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_BASE_URL`/`ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`，再注入 DeepSeek 值，并覆盖全部模型槽位（`ANTHROPIC_MODEL`/`SMALL_FAST`/`DEFAULT_HAIKU/SONNET/OPUS`）。
+
+> ⚠️ 阶段二 `ClaudeCodeAdapter` 必须复刻 `smoke/shared.ts` 的 `baseOptions()` 逻辑，否则在用户机器上会再次被 GLM 会话劫持。
 
 ## 5. 进程通信与端口
 - 双进程仅 `127.0.0.1` 通信，不暴露外网。
