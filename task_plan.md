@@ -13,7 +13,7 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 ## 阶段进度总览
 | 阶段 | 状态 | 周期 |
 |---|---|---|
-| 一·技术验证 | ⬜ 未开始 | 第1周 |
+| 一·技术验证 | 🔄 进行中（脚本就绪，待真实 Key 实跑） | 第1周 |
 | 二·微服务开发 | ⬜ 未开始 | 第2-3周 |
 | 三·WPF 集成 | ⬜ 未开始 | 第4-5周 |
 | 四·功能增强 | ⬜ 未开始 | 第6-7周 |
@@ -24,16 +24,17 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 ## 阶段一：技术验证（第1周）
 **目标**：打通官方 SDK ↔ DeepSeek，验证流式/非流式/工具调用。**验收**：脚本独立可跑，三项均成功。**产出**：SDK 测试脚本。
 
-- [ ] 1.1 建立 monorepo 骨架：`src/DeskPet`、`src/ai-microservice`、`assets/sprites`、`packaging/`
-- [ ] 1.2 初始化 Node 项目：`package.json`、`tsconfig.json`、ESLint/Prettier
-- [ ] 1.3 安装官方 SDK `@anthropic-ai/claude-code-sdk`，锁定版本
-- [ ] 1.4 smoke：非流式 `send()` 调通 DeepSeek 兼容端点（baseURL=`https://api.deepseek.com/anthropic`，model=`deepseek-v4-flash`）
-- [ ] 1.5 smoke：流式 `stream()` 调通，验证逐 token 返回
-- [ ] 1.6 smoke：工具调用（如 WebSearch）能触发并返回结果
-- [ ] 1.7 将 DeepSeek 鉴权/模型映射/限制等接入细节回填 `findings.md`
-- [ ] 1.8 验证 `manual` 权限模式下工具批准流程在 SDK 层如何暴露
+- [x] 1.1 建立 monorepo 骨架：`src/DeskPet`、`src/ai-microservice`、`assets/sprites`、`packaging/`
+- [x] 1.2 初始化 Node 项目：`package.json`、`tsconfig.json`（ESLint/Prettier 待补，非阻塞）
+- [x] 1.3 安装官方 SDK —— **实测修正为 `@anthropic-ai/claude-agent-sdk@0.3.183`**（原 `claude-code-sdk` 包名不存在）
+- [~] 1.4 smoke 非流式：`smoke/smoke-send.ts` 已写 + typecheck 通过，**待真实 Key 实跑**
+- [~] 1.5 smoke 流式：`smoke/smoke-stream.ts` 已写（含 ttft 测量），**待真实 Key 实跑**
+- [~] 1.6 smoke 工具：`smoke/smoke-tool.ts` 已写（WebSearch + canUseTool），**待真实 Key 实跑**
+- [x] 1.7 接入细节回填 `findings.md`（§1–§3，含双模型映射 gotcha）
+- [x] 1.8 `manual` 批准流程已确认：SDK `canUseTool` 回调返回 `{behavior:'allow'|'deny'}`；"manual"=SDK `'default''`（见 findings §3）
 
-> ⚠️ 风险点：官方 SDK 的实际 API 形态（send/stream 签名、工具事件、权限钩子）需在此阶段实测确认，结果写入 findings.md 并反向校正 2.2/2.8 的实现。
+> ✅ 风险点（官方 SDK API 形态）已解决：见 `findings.md` §3。已反向校正 2.2/2.8 设计（systemPrompt 注入、canUseTool=WS 批准钩子、PermissionMode 映射）。
+> ⏳ 待用户提供 `DEEPSEEK_API_KEY` 后实跑三个 smoke 脚本完成验收。
 
 ---
 
@@ -109,6 +110,6 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 | 2026-06-20 | 默认 `manual` 权限 | 全能力 Agent 含 Bash，需人工批准危险操作 |
 
 ## 待解决问题（Open Questions）
-- [ ] Q1：官方 SDK 的 `send/stream` 实际签名与工具/权限事件钩子（阶段一实测确认）
+- [x] Q1：官方 SDK 实际包名与 API 形态 —— **已解决**（见 `findings.md` §1/§3）
 - [ ] Q2：序列帧正式美术素材来源（MVP 用占位帧）
 - [ ] Q3：Node 运行时随 WPF 分发的具体打包方式（阶段五定）

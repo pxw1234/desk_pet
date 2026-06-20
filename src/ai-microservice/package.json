@@ -1,0 +1,31 @@
+{
+  "name": "desk-pet-ai-microservice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI microservice for Desk Pet — wraps official @anthropic-ai/claude-code SDK, routed to DeepSeek via Anthropic-compatible endpoint",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "smoke:send": "tsx smoke/smoke-send.ts",
+    "smoke:stream": "tsx smoke/smoke-stream.ts",
+    "smoke:tool": "tsx smoke/smoke-tool.ts",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.183",
+    "@anthropic-ai/claude-code": "2.1.183"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "dotenv": "^16.4.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
