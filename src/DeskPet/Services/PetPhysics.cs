@@ -70,11 +70,17 @@ public sealed class PetPhysics : IDisposable
 
     public void Dispose() => _timer.Stop();
 
-    /// <summary>Throw the pet with a velocity (px/s). Begins free fall.</summary>
+    /// <summary>Throw the pet with a velocity (px/s). Begins free fall.
+    /// An upward flick (vy&lt;0) makes it rise, then fall and bounce on the floor.</summary>
     public void Throw(Vector v)
     {
         if (!Enabled) return;
-        _vx = v.X; _vy = v.Y;
+        // Amplify flicks slightly for a livelier feel, then cap absurd speeds.
+        var boosted = new Vector(v.X * 1.25, v.Y * 1.25);
+        const double maxSpeed = 4000;
+        if (boosted.Length > maxSpeed)
+            boosted = Vector.Multiply(maxSpeed / boosted.Length, boosted);
+        _vx = boosted.X; _vy = boosted.Y;
         _airborne = true; _edge = Edge.None;
         _setState("surprised");
     }

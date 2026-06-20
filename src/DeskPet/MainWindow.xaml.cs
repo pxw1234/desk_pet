@@ -214,6 +214,14 @@ public partial class MainWindow : Window
 
     // ── Drag / throw / click (on the pet body) ────────────────
 
+    /// <summary>Convert a screen-space point (physical px) → DIPs (matches Left/Top).</summary>
+    private Point ToDip(Point screenPx)
+    {
+        var src = PresentationSource.FromVisual(this);
+        var m = src?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        return m.Transform(screenPx);
+    }
+
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount >= 2)
@@ -229,9 +237,9 @@ public partial class MainWindow : Window
         // Don't hijack a drag when the user clicks a text box / button (chat input).
         if (e.OriginalSource is TextBox or Button or PasswordBox or ComboBox) return;
 
-        // Begin manual drag (so we can measure release velocity for throwing).
+        // Begin manual drag (DIP units, so window follows the cursor 1:1 at any DPI).
         _dragging = true;
-        _dragStartScreen = PointToScreen(e.GetPosition(this));
+        _dragStartScreen = ToDip(PointToScreen(e.GetPosition(this)));
         _dragStartWin = new Point(Left, Top);
         _dragLastScreen = _dragStartScreen;
         _dragLastTime = DateTime.Now;
@@ -245,14 +253,14 @@ public partial class MainWindow : Window
     {
         if (!_dragging) return;
 
-        var cur = PointToScreen(e.GetPosition(this));
+        var cur = ToDip(PointToScreen(e.GetPosition(this)));
         var now = DateTime.Now;
         var dt = (now - _dragLastTime).TotalSeconds;
         if (dt > 0.005)
         {
-            // Smoothed velocity (px/s) for a natural throw feel.
+            // Favor the most recent motion (0.3/0.7) so flicks feel responsive.
             var inst = (cur - _dragLastScreen) / dt;
-            _dragVelocity = Vector.Multiply(0.5, _dragVelocity) + Vector.Multiply(0.5, inst);
+            _dragVelocity = Vector.Multiply(0.3, _dragVelocity) + Vector.Multiply(0.7, inst);
             _dragLastScreen = cur;
             _dragLastTime = now;
         }
@@ -268,7 +276,12 @@ public partial class MainWindow : Window
         ReleaseMouseCapture();
         _physics?.Resume();
 
-        var moved = (PointToScreen(e.GetPosition(this)) - _dragStartScreen).Length;
+        var moved = (ToDip(PointToScreen(e.GetPosition(this))) - _dragStartScreen).Length;
+
+        // If the user paused before releasing, there's no flick → drop straight down.
+        var sinceLastMove = (DateTime.Now - _dragLastTime).TotalSeconds;
+        var throwV = sinceLastMove < 0.12 ? _dragVelocity : new Vector(0, 0);
+
         if (moved < 5)
         {
             // Treat as a click: pull from edge if clinging, otherwise poke.
@@ -277,8 +290,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Dragged/thrown: hand the measured velocity to the physics engine.
-            _physics?.Throw(_dragVelocity);
+            // Placed or thrown → hand the velocity to the physics engine.
+            // Upward flick (vy<0) → rises, then free-falls and bounces.
+            _physics?.Throw(throwV);
         }
         e.Handled = true;
     }
