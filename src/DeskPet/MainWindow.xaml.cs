@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Text.Json;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,49 +21,91 @@ public partial class MainWindow : Window
     private SpriteAnimator? _animator;
     private PetState? _pet;
     private string _sessionId = "";
-    private readonly string _aiWorkingDir;
+
+    /// <summary>Exe directory (absolute), used as root for all file paths.</summary>
+    private readonly string _baseDir;
+
+    /// <summary>Span of frames already loaded (belt-and-suspenders).</summary>
+    private bool _framesLoaded;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        // Locate the Node microservice directory relative to the exe
-        _aiWorkingDir = Path.GetFullPath(
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                "..", "..", "..", "..", "ai-microservice"));
+        _baseDir = AppDomain.CurrentDomain.BaseDirectory;
 
+        // ── crash-proof: redirect unhandled exceptions to Serilog before we die ──
         SetupSerilog();
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Log.Fatal(args.ExceptionObject as Exception, "Unhandled exception, app will terminate");
+        };
 
-        Loaded += async (_, _) => await OnLoadedAsync();
+        Loaded += async (_, _) =>
+        {
+            try { await OnLoadedAsync(); }
+            catch (Exception ex)
+            {
+                Log.Fatal(ex, "OnLoadedAsync crashed");
+                StatusBar.Text = $"启动失败: {ex.Message}";
+            }
+        };
         Closing += (_, _) => _pm?.Dispose();
     }
 
+    // ── init helpers ─────────────────────────────────────────
+
     private void SetupSerilog()
     {
+        var logDir = Path.Combine(_baseDir, "logs");
+        Directory.CreateDirectory(logDir);
         Log.Logger = new LoggerConfiguration()
-            .WriteTo.File("logs/deskpet.log", rollingInterval: RollingInterval.Day)
+            .WriteTo.File(Path.Combine(logDir, "deskpet.log"), rollingInterval: RollingInterval.Day)
             .MinimumLevel.Debug()
             .CreateLogger();
+        Log.Information("DeskPet starting, baseDir={BaseDir}", _baseDir);
     }
 
     private async Task OnLoadedAsync()
     {
-        // Sprite animator — MVP: generate placeholder frames if no real sprites
-        _animator = new SpriteAnimator("assets/sprites", fps: 6);
+        // 1. Sprite animation — absolute sprites dir, generate placeholder PNGs if missing
+        var spritesDir = Path.Combine(_baseDir, "assets", "sprites");
+        Directory.CreateDirectory(spritesDir);
+
+        _animator = new SpriteAnimator(spritesDir, fps: 6);
         GeneratePlaceholderFrames();
         _animator.Start();
         _animator.PropertyChanged += (_, _) =>
         {
-            Dispatcher.Invoke(() => PetImage.Source = _animator.CurrentFrame);
+            Dispatcher.Invoke(() =>
+            {
+                if (_animator.CurrentFrame != null)
+                    PetImage.Source = _animator.CurrentFrame;
+            });
         };
         PetImage.Source = _animator.CurrentFrame;
+        _framesLoaded = true;
 
-        // Pet state
+        // 2. Pet state
         _pet = new PetState();
         _pet.StartDecay();
 
-        // Process manager
-        _pm = new ProcessManager(_aiWorkingDir);
+        // 3. Locate the Node microservice
+        //    exeDir = .../DeskPet/bin/Debug/net6.0-windows
+        //    Up 5 levels → repo root, then down into src/ai-microservice
+        var aiDir = Path.GetFullPath(Path.Combine(_baseDir,
+            "..", "..", "..", "..", "..", "src", "ai-microservice"));
+        Log.Information("ai-microservice dir resolved to {Dir} (exists={Exists})",
+            aiDir, Directory.Exists(aiDir));
+
+        if (!Directory.Exists(aiDir))
+        {
+            StatusBar.Text = "未找到 AI 微服务目录，请在项目根目录下运行";
+            return;
+        }
+
+        // 4. Process manager (AI subprocess)
+        _pm = new ProcessManager(aiDir);
         _pm.OnStatusMessage += msg => Dispatcher.Invoke(() => StatusBar.Text = msg);
         _pm.OnReady += ready =>
         {
@@ -77,26 +118,35 @@ public partial class MainWindow : Window
             _ = CreateDefaultSessionAsync();
         };
 
-        var apiKey = SecretStore.Load();
+        // 5. API key
+        // Right-click context menu (settings + restart AI)
+        var ctx = new ContextMenu();
+        var settingsItem = new MenuItem { Header = "⚙ 设置" };
+        settingsItem.Click += (_, _) => ShowSettings();
+        ctx.Items.Add(settingsItem);
+        var restartItem = new MenuItem { Header = "🔄 重启 AI" };
+        restartItem.Click += async (_, _) => await RestartAiAsync();
+        ctx.Items.Add(restartItem);
+        ContextMenu = ctx;
+
+        var apiKey = SecretStore.LoadApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            // Prompt for key on first run
-            var dlg = new SettingsWindow();
+            var dlg = new SettingsWindow { Owner = this };
             if (dlg.ShowDialog() == true)
-                apiKey = SecretStore.Load();
+                apiKey = SecretStore.LoadApiKey();
         }
 
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
             var baseUrl = SecretStore.LoadBaseUrl();
-            if (string.IsNullOrWhiteSpace(baseUrl))
-                baseUrl = "https://api.deepseek.com/anthropic";
-            var model = "deepseek-v4-pro";
+            var model = SecretStore.LoadModel();
+            StatusBar.Text = "正在启动 AI 服务…";
             await _pm.StartAsync(apiKey, model, baseUrl);
         }
         else
         {
-            StatusBar.Text = "请先设置 API Key（点击设置）";
+            StatusBar.Text = "右键 → 设置，填入 API Key";
         }
     }
 
@@ -105,30 +155,24 @@ public partial class MainWindow : Window
         if (_ai == null) return;
         try
         {
-            _sessionId = await _ai.CreateSessionAsync(
-                "你是一只住在Windows桌面的小猫桌宠，说话带喵，喜爱卖萌，偶尔高冷。");
+            var prompt = SecretStore.LoadSystemPrompt();
+            _sessionId = await _ai.CreateSessionAsync(prompt);
+            Log.Information("Default session created: {Session}", _sessionId);
         }
-        catch { /* tolerate */ }
+        catch (Exception ex) { Log.Warning(ex, "CreateDefaultSession failed"); }
     }
 
-    // ── Window events ──────────────────────────────────────────
+    // ── window controls ───────────────────────────────────────
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
-        {
-            ToggleChat();
-            e.Handled = true;
-        }
-        else
-        {
-            DragMove(); // single-click = drag pet
-        }
+        if (e.ClickCount == 2) { ToggleChat(); e.Handled = true; }
+        else DragMove();
     }
 
     private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        e.Handled = true; // handled via ClickCount in MouseLeftButtonDown
+        e.Handled = true; // handled via ClickCount
     }
 
     private void ToggleChat()
@@ -153,12 +197,17 @@ public partial class MainWindow : Window
         await SendChatAsync(ChatInput.Text);
     }
 
-    // ── Chat logic ──────────────────────────────────────────────
+    // ── chat logic ─────────────────────────────────────────────
 
     private async Task SendChatAsync(string text)
     {
-        if (string.IsNullOrWhiteSpace(text) || _ai == null || _pm?.IsReady != true)
+        text = text?.Trim() ?? "";
+        if (text.Length == 0) return;
+        if (_ai == null || _pm?.IsReady != true)
+        {
+            AddBubble("⚠", "AI 未就绪，请稍候或检查设置", Brushes.LightPink);
             return;
+        }
 
         ChatInput.Text = "";
         AddBubble("🧑", text, Brushes.LightBlue);
@@ -171,8 +220,7 @@ public partial class MainWindow : Window
             var bubble = AddBubble("🐱", "...", Brushes.LightGreen);
             var reply = "";
 
-            // Use streaming for typewriter effect in MVP
-            // (non-streaming is the fallback if stream fails)
+            // Try streaming first (typewriter), fall back to non-streaming
             try
             {
                 await _ai.ChatStreamAsync(
@@ -186,12 +234,7 @@ public partial class MainWindow : Window
                         });
                         return Task.CompletedTask;
                     },
-                    onToolRequest: (callId, toolName, _) =>
-                    {
-                        // MVP: auto-allow read-only, reject mutating (approval UI is phase 4)
-                        // Future: await SendToolApprovalAsync(callId, approved) via WS
-                        return Task.CompletedTask;
-                    },
+                    onToolRequest: (_, _, _) => Task.CompletedTask,
                     onToolResult: (_, result, _) =>
                     {
                         Dispatcher.Invoke(() => reply += $"\n[工具] {result}");
@@ -212,9 +255,9 @@ public partial class MainWindow : Window
                         return Task.CompletedTask;
                     });
             }
-            catch
+            catch (Exception ex)
             {
-                // Fall back to non-streaming
+                Log.Warning(ex, "stream failed, falling back to non-streaming");
                 if (string.IsNullOrEmpty(reply))
                 {
                     var (r, sid, _) = await _ai.ChatAsync(text, _sessionId);
@@ -227,14 +270,61 @@ public partial class MainWindow : Window
                 }
             }
 
-            // Mood adjustment (placeholder — phase 4 MoodEngine)
+            // ── Emotion analysis → mood → animation (phase 4) ──
             if (!string.IsNullOrEmpty(reply))
-                _pet?.AdjustMood(1);
+            {
+                var result = MoodEngine.Analyse(reply);
+                _pet?.AdjustMood(result.MoodDelta);
+                var animState = MoodEngine.ToAnimationState(result.Emotion);
+                Dispatcher.Invoke(() => _animator!.CurrentState = animState);
+                Log.Information("MoodEngine: emo={Emo} delta={Delta} newMood={Mood} anim={Anim}",
+                    result.Emotion, result.MoodDelta, _pet?.Mood, animState);
+            }
         }
         catch (Exception ex)
         {
+            Log.Error(ex, "SendChatAsync failed");
             AddBubble("⚠", $"发送失败: {ex.Message}", Brushes.LightPink);
+            // Fallback: canned reply when API is down
+            if (ex is TaskCanceledException or TimeoutException
+                || ex.Message.Contains("refused", StringComparison.OrdinalIgnoreCase))
+            {
+                AddBubble("🐱", ReplyFallback.RandomReply(), Brushes.LightYellow);
+            }
         }
+    }
+
+    // ── Settings & restart ──────────────────────────────────
+
+    private void ShowSettings()
+    {
+        var dlg = new SettingsWindow { Owner = this };
+        if (dlg.ShowDialog() == true)
+            _ = RestartAiAsync();
+    }
+
+    private async Task RestartAiAsync()
+    {
+        var wd = _pm?.WorkingDirectory;
+        _pm?.Dispose();
+
+        if (string.IsNullOrWhiteSpace(wd)) return;
+        _pm = new ProcessManager(wd);
+
+        // Re-attach event handlers
+        _pm.OnStatusMessage += msg => Dispatcher.Invoke(() => StatusBar.Text = msg);
+        _pm.OnReady += ready =>
+            Dispatcher.Invoke(() => StatusBar.Text = ready ? "AI 就绪" : "AI 离线（预设模式）");
+        _pm.OnPortReady += port =>
+        {
+            _ai = new AiServiceClient(port);
+            _ = CreateDefaultSessionAsync();
+        };
+
+        StatusBar.Text = "正在重启 AI 服务…";
+        var apiKey = SecretStore.LoadApiKey();
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            await _pm.StartAsync(apiKey, SecretStore.LoadBaseUrl(), SecretStore.LoadModel());
     }
 
     private TextBlock AddBubble(string prefix, string text, Brush bg)
@@ -254,13 +344,12 @@ public partial class MainWindow : Window
         return tb;
     }
 
-    // ── Placeholder frames ───────────────────────────────────—
+    // ── placeholder sprite frames ────────────────────────────
 
     private void GeneratePlaceholderFrames()
     {
-        // Generate simple colored rectangles as placeholder frames for each state.
-        // In production, replace with real PNG sprites under assets/sprites/.
-        var dir = "assets/sprites";
+        if (_framesLoaded) return;
+        var dir = Path.Combine(_baseDir, "assets", "sprites");
         Directory.CreateDirectory(dir);
 
         foreach (var state in new[] { "idle", "happy", "thinking", "talking", "sleeping" })
@@ -278,35 +367,37 @@ public partial class MainWindow : Window
         }
     }
 
-    private void CreatePlaceholderFrame(string state, int index, string path)
+    private static void CreatePlaceholderFrame(string state, int index, string path)
     {
-        // ~80x80 WPF drawing
-        var w = 80; var h = 80;
+        const int w = 80, h = 80;
         var bmp = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
         var pixels = new byte[w * h * 4];
+
         var colors = state switch
         {
-            "idle" => new byte[] { 200, 200, 240, 255 },
-            "happy" => new byte[] { 240, 220, 120, 255 },
-            "thinking" => new byte[] { 180, 200, 240, 255 },
-            "talking" => new byte[] { 220, 240, 200, 255 },
-            "sleeping" => new byte[] { 160, 160, 180, 255 },
-            _ => new byte[] { 200, 200, 200, 255 },
+            "idle" => (r: 200, g: 200, b: 240),
+            "happy" => (r: 240, g: 220, b: 120),
+            "thinking" => (r: 180, g: 200, b: 240),
+            "talking" => (r: 220, g: 240, b: 200),
+            "sleeping" => (r: 160, g: 160, b: 180),
+            _ => (r: 200, g: 200, b: 200),
         };
+
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
             {
                 var offset = (y * w + x) * 4;
-                var r = (byte)(colors[0] + (state == "idle" ? y * 0.3 : 0) + index * 12);
-                var g = (byte)(colors[1] + (state == "happy" ? y * 0.2 : 0));
-                var b = (byte)(colors[2] + index * 10);
+                var r = (byte)Math.Clamp(colors.r + (state == "idle" ? (int)(y * 0.3) : 0) + index * 12, 0, 255);
+                var g = (byte)Math.Clamp(colors.g + (state == "happy" ? (int)(y * 0.2) : 0), 0, 255);
+                var b = (byte)Math.Clamp(colors.b + index * 10, 0, 255);
                 pixels[offset] = b;
                 pixels[offset + 1] = g;
                 pixels[offset + 2] = r;
                 pixels[offset + 3] = 255;
             }
         }
+
         bmp.WritePixels(new Int32Rect(0, 0, w, h), pixels, w * 4, 0);
         using var fs = new FileStream(path, FileMode.Create);
         var enc = new PngBitmapEncoder();

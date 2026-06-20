@@ -8,87 +8,61 @@ using System.Text.Json;
 namespace DeskPet.Services;
 
 /// <summary>
-/// Windows DPAPI per-user encrypted storage for the DeepSeek API key.
-/// Writes to %APPDATA%/DeskPet/config.json (scoped to current user, DPAPI-locked machine key).
+/// DPAPI-encrypted per-user config. All fields (apiKey, baseUrl, model, systemPrompt)
+/// stored in one file under %APPDATA%/DeskPet/config.json.
 /// </summary>
-public class SecretStore
+public static class SecretStore
 {
     private static readonly string StoreDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskPet");
 
     private static readonly string StoreFile = Path.Combine(StoreDir, "config.json");
 
-    public static void Save(string apiKey)
+    public static void SaveApiKey(string apiKey) => Patch("apiKey", apiKey);
+    public static string LoadApiKey() => TryGet("apiKey");
+
+    public static void SaveBaseUrl(string url) => Patch("baseUrl", url);
+    public static string LoadBaseUrl() => TryGet("baseUrl", "https://api.deepseek.com/anthropic");
+
+    public static void SaveModel(string model) => Patch("model", model);
+    public static string LoadModel() => TryGet("model", "deepseek-v4-pro");
+
+    public static void SaveSystemPrompt(string prompt) => Patch("systemPrompt", prompt);
+    public static string LoadSystemPrompt() => TryGet("systemPrompt",
+        "你是一只住在Windows桌面的小猫桌宠，说话带喵，喜爱卖萌，偶尔高冷。");
+
+    private static void Patch(string key, string value)
     {
-        Directory.CreateDirectory(StoreDir);
-        var plain = JsonSerializer.Serialize(new { apiKey });
-        var bytes = ProtectedData.Protect(
-            Encoding.UTF8.GetBytes(plain),
-            optionalEntropy: null,
-            DataProtectionScope.CurrentUser);
-        File.WriteAllText(StoreFile, Convert.ToBase64String(bytes));
+        var all = LoadAll();
+        all[key] = value;
+        Persist(all);
     }
 
-    public static string Load()
+    private static string TryGet(string key, string fallback = "")
     {
-        if (!File.Exists(StoreFile)) return string.Empty;
+        var all = LoadAll();
+        return all.TryGetValue(key, out var v) ? v : fallback;
+    }
+
+    private static Dictionary<string, string> LoadAll()
+    {
+        if (!File.Exists(StoreFile)) return new(StringComparer.OrdinalIgnoreCase);
         try
         {
             var b64 = File.ReadAllText(StoreFile).Trim();
             var encrypted = Convert.FromBase64String(b64);
-            var plain = ProtectedData.Unprotect(
-                encrypted,
-                optionalEntropy: null,
-                DataProtectionScope.CurrentUser);
-            var json = JsonDocument.Parse(plain);
-            return json.RootElement.GetProperty("apiKey").GetString() ?? string.Empty;
+            var plain = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(plain)
+                   ?? new(StringComparer.OrdinalIgnoreCase);
         }
-        catch
-        {
-            return string.Empty;
-        }
+        catch { return new(StringComparer.OrdinalIgnoreCase); }
     }
 
-    public static void SaveBaseUrl(string baseUrl)
+    private static void Persist(Dictionary<string, string> all)
     {
         Directory.CreateDirectory(StoreDir);
-        var existing = LoadFull();
-        var apiKey = existing.TryGetValue("apiKey", out var ak) && ak.ValueKind == JsonValueKind.String
-            ? ak.GetString() ?? ""
-            : "";
-        existing["baseUrl"] = JsonSerializer.SerializeToElement(baseUrl);
-        var plain = JsonSerializer.Serialize(new { apiKey, baseUrl });
-        var bytes = ProtectedData.Protect(
-            Encoding.UTF8.GetBytes(plain),
-            optionalEntropy: null,
-            DataProtectionScope.CurrentUser);
+        var plain = JsonSerializer.Serialize(all);
+        var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), null, DataProtectionScope.CurrentUser);
         File.WriteAllText(StoreFile, Convert.ToBase64String(bytes));
-    }
-
-    public static string LoadBaseUrl()
-    {
-        var full = LoadFull();
-        return full.TryGetValue("baseUrl", out var e) && e.ValueKind == JsonValueKind.String
-            ? e.GetString() ?? ""
-            : "";
-    }
-
-    private static Dictionary<string, JsonElement> LoadFull()
-    {
-        if (!File.Exists(StoreFile)) return new();
-        try
-        {
-            var b64 = File.ReadAllText(StoreFile).Trim();
-            var encrypted = Convert.FromBase64String(b64);
-            var plain = ProtectedData.Unprotect(
-                encrypted, optionalEntropy: null,
-                DataProtectionScope.CurrentUser);
-            var doc = JsonDocument.Parse(plain);
-            var dict = new Dictionary<string, JsonElement>();
-            foreach (var prop in doc.RootElement.EnumerateObject())
-                dict[prop.Name] = prop.Value.Clone();
-            return dict;
-        }
-        catch { return new(); }
     }
 }

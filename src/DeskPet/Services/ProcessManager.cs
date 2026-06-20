@@ -32,6 +32,9 @@ public class ProcessManager : IDisposable
         _nodeWorkingDir = nodeWorkingDir;
     }
 
+    /// <summary>Absolute path to the Node.js microservice working directory.</summary>
+    public string WorkingDirectory => _nodeWorkingDir;
+
     public async Task StartAsync(string apiKey, string model, string baseUrl,
         CancellationToken ct = default)
     {

@@ -8,12 +8,10 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
-        var existing = SecretStore.Load();
-        if (!string.IsNullOrWhiteSpace(existing))
-            ApiKeyBox.Text = existing;
-        var url = SecretStore.LoadBaseUrl();
-        if (!string.IsNullOrWhiteSpace(url))
-            BaseUrlBox.Text = url;
+        ApiKeyBox.Text = SecretStore.LoadApiKey();
+        BaseUrlBox.Text = SecretStore.LoadBaseUrl();
+        ModelBox.Text = SecretStore.LoadModel();
+        PromptBox.Text = SecretStore.LoadSystemPrompt();
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -24,16 +22,13 @@ public partial class SettingsWindow : Window
             MessageBox.Show("API Key 不能为空", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        SecretStore.Save(key);
-        var url = BaseUrlBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(url))
-            SecretStore.SaveBaseUrl(url);
+        SecretStore.SaveApiKey(key);
+        SecretStore.SaveBaseUrl(BaseUrlBox.Text.Trim());
+        SecretStore.SaveModel(ModelBox.Text.Trim());
+        SecretStore.SaveSystemPrompt(PromptBox.Text.Trim());
         DialogResult = true;
         Close();
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e)
-    {
-        Close();
-    }
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
 }

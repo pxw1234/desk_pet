@@ -52,11 +52,24 @@ public class SpriteAnimator : INotifyPropertyChanged
 
     public void LoadState(string state, List<string> frameFiles)
     {
-        var images = frameFiles
-            .Select(f => new BitmapImage(new Uri(Path.Combine(_spritesDir, f))))
-            .ToList();
+        var images = new List<BitmapImage>();
+        foreach (var f in frameFiles)
+        {
+            var fullPath = Path.Combine(_spritesDir, f);
+            if (File.Exists(fullPath))
+                images.Add(new BitmapImage(new Uri(fullPath)));
+            else
+                System.Diagnostics.Debug.WriteLine($"SpriteAnimator: missing frame {fullPath}");
+        }
+        if (images.Count == 0)
+        {
+            // Never leave a state with zero frames — copy idle as fallback.
+            if (_stateFrames.TryGetValue("idle", out var idleFrames) && idleFrames.Count > 0)
+                images = new List<BitmapImage>(idleFrames);
+            else return; // nothing to load, skip
+        }
         _stateFrames[state] = images;
-        if (!_stateFrames.ContainsKey("idle") && _stateFrames.Any())
+        if (!_stateFrames.ContainsKey("idle"))
             _stateFrames["idle"] = new List<BitmapImage>(images);
     }
 
