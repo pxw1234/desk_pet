@@ -67,19 +67,17 @@ public partial class MainWindow : Window
     private async Task OnLoadedAsync()
     {
         // 1. Sprites — procedural cat expressions (10 states × 2–4 frames)
+        //    Set CatSpriteGenerator.UseGeneratedSprites = false to use ONLY your own
+        //    PNG sequences / GIF files dropped into assets/sprites/{state}/.
         var spritesDir = Path.Combine(_baseDir, "assets", "sprites");
         _animator = new SpriteAnimator(spritesDir, fps: 6);
-        CatSpriteGenerator.GenerateAll(spritesDir);
+        if (CatSpriteGenerator.UseGeneratedSprites)
+            CatSpriteGenerator.GenerateAll(spritesDir);
 
-        // Load all generated states
+        // Load every state from its subfolder (PNG sequence OR a single .gif).
         foreach (var state in new[] { "idle","happy","thinking","talking","sleeping","surprised","love","sit","walk","blink" })
         {
-            var frames = new System.Collections.Generic.List<string>();
-            var stateDir = Path.Combine(spritesDir, state);
-            if (Directory.Exists(stateDir))
-                frames.AddRange(Directory.GetFiles(stateDir, "*.png").OrderBy(f => f));
-            if (frames.Count > 0)
-                _animator.LoadState(state, frames.Select(f => Path.GetFileName(f)!));
+            _animator.LoadStateFromDirectory(state, Path.Combine(spritesDir, state));
         }
 
         _animator.Start();

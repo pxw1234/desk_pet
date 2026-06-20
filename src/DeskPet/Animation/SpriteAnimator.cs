@@ -10,30 +10,28 @@ using System.Windows.Threading;
 namespace DeskPet.Animation;
 
 /// <summary>
-/// Multi-state sprite-frame animation engine.
+/// Multi-state sprite animation engine.
 ///
-/// Sprites live under {spritesDir}/ as PNG sequences:
-///   {spritesDir}/idle/0.png  1.png  2.png  ...     (folder of frames)
-///   or {spritesDir}/idle.png                       (sprite sheet: M×N grid)
+/// Each state can be supplied in EITHER form (auto-detected per folder):
+///   • PNG sequence : {spritesDir}/{state}/0.png 1.png 2.png …   (sorted by name)
+///   • Single GIF   : {spritesDir}/{state}/{state}.gif          (animated — frames extracted via GifBitmapDecoder)
 ///
-/// States are mapped to MoodEngine emotions and interaction triggers.
+/// If a folder contains a .gif, the GIF's frames take precedence over any PNGs.
+/// Frame rate is fixed (configurable); GIF per-frame delays are not honoured yet.
+/// Replace generated sprites with your own art by dropping files into the folders.
 /// </summary>
 public class SpriteAnimator : INotifyPropertyChanged
 {
     private readonly DispatcherTimer _timer;
     private int _frameIdx;
     private string _currentState = "idle";
-    private readonly Dictionary<string, List<BitmapImage>> _frames = new();
+    private readonly Dictionary<string, List<BitmapSource>> _frames = new();
 
-    /// <summary>Sprite base directory (absolute).</summary>
     public readonly string SpritesDir;
-
-    /// <summary>Transition state name used for smooth blends (optional).</summary>
-    public string? TransitionState { get; private set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public BitmapImage? CurrentFrame { get; private set; }
+    public BitmapSource? CurrentFrame { get; private set; }
 
     public string CurrentState
     {
@@ -55,29 +53,67 @@ public class SpriteAnimator : INotifyPropertyChanged
             DispatcherPriority.Normal, OnTick, Dispatcher.CurrentDispatcher);
     }
 
-    /// <summary>Load frame files from a folder (per state). Frames sorted by name.</summary>
+    /// <summary>Load a state from explicit frame file paths (PNGs). Kept for backward compat.</summary>
     public void LoadState(string state, IEnumerable<string> frameFiles)
     {
-        var images = new List<BitmapImage>();
+        var images = new List<BitmapSource>();
         foreach (var f in frameFiles)
         {
             var full = Path.Combine(SpritesDir, f);
             if (File.Exists(full))
                 images.Add(new BitmapImage(new Uri(full)));
         }
+        Store(state, images);
+    }
+
+    /// <summary>
+    /// Load a state from a directory. If a .gif exists, use its decoded frames;
+    /// otherwise use all .png files sorted by name.
+    /// </summary>
+    public void LoadStateFromDirectory(string state, string dir)
+    {
+        if (!Directory.Exists(dir)) return;
+        var images = new List<BitmapSource>();
+
+        var gif = Directory.GetFiles(dir, "*.gif")
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+
+        if (gif != null)
+        {
+            // Decode the animated GIF and pull each frame.
+            var decoder = new GifBitmapDecoder(
+                new Uri(gif),
+                BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad);
+            foreach (var frame in decoder.Frames)
+            {
+                // Copy into an independent, frozen WriteableBitmap so the frame
+                // is not tied to the decoder's lifetime and is safe cross-thread.
+                images.Add(CloneFrozen(frame));
+            }
+        }
+        else
+        {
+            foreach (var png in Directory.GetFiles(dir, "*.png")
+                         .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            {
+                var img = new BitmapImage(new Uri(png));
+                images.Add(CloneFrozen(img));
+            }
+        }
+
+        Store(state, images);
+    }
+
+    private void Store(string state, List<BitmapSource> images)
+    {
         if (images.Count == 0) return;
         _frames[state] = images;
-        if (!_frames.ContainsKey("idle") && _frames.Any())
-            _frames["idle"] = new List<BitmapImage>(images);
+        if (!_frames.ContainsKey("idle"))
+            _frames["idle"] = new List<BitmapSource>(images);
     }
 
-    /// <summary>Load a single PNG as a static frame for a state.</summary>
-    public void LoadStaticState(string state, string filePath)
-    {
-        LoadState(state, new[] { filePath });
-    }
-
-    /// <summary>Check if a state has frames loaded.</summary>
     public bool HasState(string state) => _frames.ContainsKey(state) && _frames[state].Count > 0;
 
     public void Start()
@@ -112,4 +148,19 @@ public class SpriteAnimator : INotifyPropertyChanged
 
     private void Notify([CallerMemberName] string? n = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+
+    /// <summary>Copy a bitmap's pixels into an independent frozen WriteableBitmap.</summary>
+    private static BitmapSource CloneFrozen(BitmapSource src)
+    {
+        var copy = new WriteableBitmap(
+            src.PixelWidth, src.PixelHeight,
+            src.DpiX, src.DpiY, src.Format, src.Palette);
+        src.CopyPixels(new System.Windows.Int32Rect(0, 0, src.PixelWidth, src.PixelHeight),
+            copy.BackBuffer, copy.BackBufferStride * copy.PixelHeight, copy.BackBufferStride);
+        copy.Lock();
+        copy.AddDirtyRect(new System.Windows.Int32Rect(0, 0, copy.PixelWidth, copy.PixelHeight));
+        copy.Unlock();
+        copy.Freeze();
+        return copy;
+    }
 }
