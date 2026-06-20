@@ -21,8 +21,15 @@ public partial class MainWindow : Window
     private AiServiceClient? _ai;
     private SpriteAnimator? _animator;
     private IdleBehavior? _idle;
+    private PetPhysics? _physics;
     private PetState? _pet;
     private string _sessionId = "";
+
+    // Manual drag state (replaces DragMove so we can measure release velocity)
+    private bool _dragging;
+    private Point _dragStartScreen, _dragStartWin, _dragLastScreen;
+    private DateTime _dragLastTime;
+    private Vector _dragVelocity;
 
     private readonly string _baseDir;
 
@@ -101,17 +108,31 @@ public partial class MainWindow : Window
         {
             Dispatcher.Invoke(() =>
             {
-                var newLeft = Math.Max(0, Math.Min(
-                    SystemParameters.WorkArea.Width - Width,
-                    Left + dx));
-                var newTop = Math.Max(0, Math.Min(
-                    SystemParameters.WorkArea.Height - Height,
-                    Top + dy));
-                Left = newLeft;
-                Top = newTop;
+                // Only walk when grounded & not clinging (physics owns airborne/edge)
+                if (_physics is { IsAirborne: true } || _physics is { IsClinging: true }) return;
+                var wa = SystemParameters.WorkArea;
+                Left = Math.Max(4, Math.Min(wa.Width - Width - 4, Left + dx));
+                Top = wa.Bottom - Height; // stay on the floor (taskbar)
             });
         };
         _idle.Start();
+
+        // 2b. Physics — free fall + edge cling (VPet-style)
+        // Start the pet sitting on the floor, centered.
+        {
+            var wa0 = SystemParameters.WorkArea;
+            Top = wa0.Bottom - Height;
+            Left = (wa0.Width - Width) / 2;
+        }
+        _physics = new PetPhysics(this, state =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (_animator.HasState(state))
+                    _animator.CurrentState = state;
+            });
+        });
+        _physics.Start();
 
         // 3. Pet state
         _pet = new PetState();
@@ -191,23 +212,77 @@ public partial class MainWindow : Window
 
     // ── window controls ───────────────────────────────────────
 
-    private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    // ── Drag / throw / click (on the pet body) ────────────────
+
+    private void PetImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
+        if (e.ClickCount >= 2)
         {
+            // Double-click → toggle chat; cancel any in-progress drag.
+            _dragging = false;
+            PetImage.ReleaseMouseCapture();
             ToggleChat();
             e.Handled = true;
+            return;
         }
-        else if (e.ClickCount == 1)
+
+        // Begin manual drag (so we can measure release velocity for throwing).
+        _dragging = true;
+        _dragStartScreen = PetImage.PointToScreen(e.GetPosition(PetImage));
+        _dragStartWin = new Point(Left, Top);
+        _dragLastScreen = _dragStartScreen;
+        _dragLastTime = DateTime.Now;
+        _dragVelocity = new Vector(0, 0);
+        PetImage.CaptureMouse();
+        _physics?.Pause();
+        e.Handled = true;
+    }
+
+    private void PetImage_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+
+        var cur = PetImage.PointToScreen(e.GetPosition(PetImage));
+        var now = DateTime.Now;
+        var dt = (now - _dragLastTime).TotalSeconds;
+        if (dt > 0.005)
         {
-            _idle?.Poke(); // surprise reaction on single click
-            DragMove();
+            // Smoothed velocity (px/s) for a natural throw feel.
+            var inst = (cur - _dragLastScreen) / dt;
+            _dragVelocity = Vector.Multiply(0.5, _dragVelocity) + Vector.Multiply(0.5, inst);
+            _dragLastScreen = cur;
+            _dragLastTime = now;
         }
+
+        Left = _dragStartWin.X + (cur.X - _dragStartScreen.X);
+        Top = _dragStartWin.Y + (cur.Y - _dragStartScreen.Y);
+    }
+
+    private void PetImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        PetImage.ReleaseMouseCapture();
+        _physics?.Resume();
+
+        var moved = (PetImage.PointToScreen(e.GetPosition(PetImage)) - _dragStartScreen).Length;
+        if (moved < 5)
+        {
+            // Treat as a click: pull from edge if clinging, otherwise poke.
+            if (_physics?.TryPullFromEdge() != true)
+                _idle?.Poke();
+        }
+        else
+        {
+            // Dragged/thrown: hand the measured velocity to the physics engine.
+            _physics?.Throw(_dragVelocity);
+        }
+        e.Handled = true;
     }
 
     private void Window_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        e.Handled = true; // handled via ClickCount
+        e.Handled = true; // handled via ClickCount in PetImage down
     }
 
     private void ToggleChat()
