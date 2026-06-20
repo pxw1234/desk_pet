@@ -1,0 +1,114 @@
+# AI 桌宠 — 实现计划（task_plan）
+
+> 主文档：`docs/plans/2026-06-20-desk-pet-design.md`（设计评审已通过）
+> 发现记录：`findings.md`　会话日志：`progress.md`
+
+## 目标
+WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封装官方 `@anthropic-ai/claude-code-sdk`，接入 DeepSeek Anthropic 兼容端点（`deepseek-v4-flash`）。双进程 localhost HTTP+WS 通信，WPF 守护子进程。
+
+## 关键决策（已锁定）
+从零自建 WPF｜保留 Node 微服务层｜序列帧动画｜全 Agent 能力默认 `manual` 权限｜官方 SDK。
+8 项默认：WS 流式｜DPAPI 存 Key｜启发式情感分析｜内存会话存储｜Express｜Serilog/pino｜动态端口｜预设回复降级。
+
+## 阶段进度总览
+| 阶段 | 状态 | 周期 |
+|---|---|---|
+| 一·技术验证 | ⬜ 未开始 | 第1周 |
+| 二·微服务开发 | ⬜ 未开始 | 第2-3周 |
+| 三·WPF 集成 | ⬜ 未开始 | 第4-5周 |
+| 四·功能增强 | ⬜ 未开始 | 第6-7周 |
+| 五·测试发布 | ⬜ 未开始 | 第8-9周 |
+
+---
+
+## 阶段一：技术验证（第1周）
+**目标**：打通官方 SDK ↔ DeepSeek，验证流式/非流式/工具调用。**验收**：脚本独立可跑，三项均成功。**产出**：SDK 测试脚本。
+
+- [ ] 1.1 建立 monorepo 骨架：`src/DeskPet`、`src/ai-microservice`、`assets/sprites`、`packaging/`
+- [ ] 1.2 初始化 Node 项目：`package.json`、`tsconfig.json`、ESLint/Prettier
+- [ ] 1.3 安装官方 SDK `@anthropic-ai/claude-code-sdk`，锁定版本
+- [ ] 1.4 smoke：非流式 `send()` 调通 DeepSeek 兼容端点（baseURL=`https://api.deepseek.com/anthropic`，model=`deepseek-v4-flash`）
+- [ ] 1.5 smoke：流式 `stream()` 调通，验证逐 token 返回
+- [ ] 1.6 smoke：工具调用（如 WebSearch）能触发并返回结果
+- [ ] 1.7 将 DeepSeek 鉴权/模型映射/限制等接入细节回填 `findings.md`
+- [ ] 1.8 验证 `manual` 权限模式下工具批准流程在 SDK 层如何暴露
+
+> ⚠️ 风险点：官方 SDK 的实际 API 形态（send/stream 签名、工具事件、权限钩子）需在此阶段实测确认，结果写入 findings.md 并反向校正 2.2/2.8 的实现。
+
+---
+
+## 阶段二：微服务开发（第2-3周）
+**目标**：独立可运行的 AI 微服务 v1。**验收**：所有 HTTP 端点可用、WS 流式通、health 正常。**产出**：`ai-microservice`。
+
+- [ ] 2.1 Express + TS 骨架（`server.ts`），动态端口监听 `127.0.0.1`
+- [ ] 2.2 `ClaudeCodeAdapter`：封装 `send/stream`，注入 DeepSeek 配置与默认 `manual` 权限（抽象层隔离 SDK 变化）
+- [ ] 2.3 `SessionStore`：内存 `Map<sessionId,{history,config}>` + 可选落盘 JSON
+- [ ] 2.4 路由 `POST /api/chat`（非流式）
+- [ ] 2.5 路由 会话：`POST /api/session`、`GET /api/session/{id}/history`、`DELETE /api/session/{id}`
+- [ ] 2.6 路由 工具：`GET /api/tools`、`POST /api/tool/execute`（`ToolGateway`；危险工具记日志）
+- [ ] 2.7 路由 配置：`POST /api/config/model`、`POST /api/config/permission`
+- [ ] 2.8 WebSocket `/stream`（`streamHandler`）：`chat`/`token`/`tool_request`/`tool_approval`/`tool_result`/`done`/`error` 消息协议
+- [ ] 2.9 `GET /api/health`（status/uptime/pid）
+- [ ] 2.10 pino 日志 + 滚动文件
+- [ ] 2.11 错误处理中间件、请求超时 30s、DeepSeek 429/5xx 退避重试
+- [ ] 2.12 微服务单元测试（路由 / SessionStore / Adapter mock）
+- [ ] 2.13 启动入口：读取环境变量（端口、DEEPSEEK_API_KEY、默认模型/权限）
+
+---
+
+## 阶段三：WPF 集成（第4-5周）
+**目标**：联通 AI 的桌宠原型。**验收**：启动→Node 自动拉起→可非流式对话→气泡显示→动画切换。**产出**：`DeskPet` v1。
+
+- [ ] 3.1 创建 WPF .NET 8 项目骨架（MVVM：CommunityToolkit.Mvvm）
+- [ ] 3.2 透明、置顶、无边框宠物主窗口（拖拽移动；可选点击穿透）
+- [ ] 3.3 `ProcessManager`：spawn Node（注入端口+Key 环境变量）、轮询 `/api/health` 等就绪、心跳监控、崩溃指数退避重启（1/2/4/8s，上限5次）、应用退出优雅 kill（SIGTERM→SIGKILL）
+- [ ] 3.4 `SecretStore`：Windows DPAPI 加密存储 DeepSeek API Key
+- [ ] 3.5 `AiServiceClient` HTTP：`ChatAsync / CreateSession / GetHistory / ClearSession / ExecuteTool / SetModel / SetPermission`
+- [ ] 3.6 `AiServiceClient` WS：`ChatStreamAsync`（`ClientWebSocket`，逐 token 追加回调）
+- [ ] 3.7 `SpriteAnimator` 序列帧引擎（状态→帧序列、定时器切换、状态过渡）
+- [ ] 3.8 准备占位序列帧素材（空闲/开心/思考/说话/睡觉）
+- [ ] 3.9 基础聊天 UI（输入框、聊天气泡、快捷键双击宠物唤起）
+- [ ] 3.10 设置面板（API Key、System Prompt、模型、权限模式）
+- [ ] 3.11 Serilog 日志 + 滚动文件
+
+---
+
+## 阶段四：功能增强（第6-7周）
+**目标**：功能完整的 AI 桌宠。**验收**：流式打字机、工具批准、角色设定、心情/动画联动均工作。**产出**：完整版。
+
+- [ ] 4.1 流式打字机效果完善（平滑追加、光标动效）
+- [ ] 4.2 `manual` 权限工具批准 UI（`tool_request` 弹窗→批准/拒绝→回发 `tool_approval`）
+- [ ] 4.3 手动工具触发入口（如「搜网页」按钮 → `POST /api/tool/execute`）
+- [ ] 4.4 角色设定（System Prompt 持久化，对话时注入）
+- [ ] 4.5 `MoodEngine` 启发式情感分析（emoji+关键词 → 情绪标签 happy/excited/sad/thinking/neutral）
+- [ ] 4.6 `PetState` 养成系统（心情值/饥饿值 + 衰减/恢复定时器，钳制 0~100）
+- [ ] 4.7 情感→心情→动画联动（回复后改 mood、切对应状态帧）
+- [ ] 4.8 降级：API 不可用时使用本地预设回复列表随机返回 + 「AI 离线」指示 + 手动重启按钮
+- [ ] 4.9 错误提示与重试（超时/WS 断线，保留已收文本）
+
+---
+
+## 阶段五：测试发布（第8-9周）
+**目标**：可发布正式版。**验收**：测试通过、达成性能指标、产出安装包。**产出**：发布版。
+
+- [ ] 5.1 WPF 单元测试（AiServiceClient mock、MoodEngine、PetState、ProcessManager 守护逻辑）
+- [ ] 5.2 Node 微服务单元测试补全
+- [ ] 5.3 集成/E2E：启动→对话→回复+动画；工具批准流；Node 崩溃→自动重启
+- [ ] 5.4 性能调优（WPF<150MB、Node<100MB、CPU<5%、非流式<3s、首字<1s、启动<5s）
+- [ ] 5.5 Bug 修复
+- [ ] 5.6 打包：Node 运行时随应用分发、.NET 自包含、安装程序（WiX/MSIX/Inno Setup）
+- [ ] 5.7 文档：README、部署、配置、System Prompt 示例
+
+---
+
+## 决策日志
+| 日期 | 决策 | 理由 |
+|---|---|---|
+| 2026-06-20 | 弃用 `@lasercat/claude-code-sdk-ts`，改用官方 SDK | 非官方版 8 个月未更新，接口不兼容风险 |
+| 2026-06-20 | 经 DeepSeek Anthropic 兼容端点接入 | Claude Code SDK 原生 Anthropic 协议，`https://api.deepseek.com/anthropic` 兼容 |
+| 2026-06-20 | 默认 `manual` 权限 | 全能力 Agent 含 Bash，需人工批准危险操作 |
+
+## 待解决问题（Open Questions）
+- [ ] Q1：官方 SDK 的 `send/stream` 实际签名与工具/权限事件钩子（阶段一实测确认）
+- [ ] Q2：序列帧正式美术素材来源（MVP 用占位帧）
+- [ ] Q3：Node 运行时随 WPF 分发的具体打包方式（阶段五定）
