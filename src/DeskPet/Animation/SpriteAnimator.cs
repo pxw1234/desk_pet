@@ -67,31 +67,32 @@ public class SpriteAnimator : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Load a state from a directory. If a .gif exists, use its decoded frames;
-    /// otherwise use all .png files sorted by name.
+    /// Load a state from a directory. Precedence if multiple formats exist:
+    ///   .gif  &gt;  .webp  &gt;  .png sequence
     /// </summary>
     public void LoadStateFromDirectory(string state, string dir)
     {
         if (!Directory.Exists(dir)) return;
         var images = new List<BitmapSource>();
 
-        var gif = Directory.GetFiles(dir, "*.gif")
-            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault();
+        var gif = FirstFile(dir, "*.gif");
+        var webp = FirstFile(dir, "*.webp");
 
         if (gif != null)
         {
-            // Decode the animated GIF and pull each frame.
+            // Animated GIF — pull each frame via GifBitmapDecoder.
             var decoder = new GifBitmapDecoder(
                 new Uri(gif),
                 BitmapCreateOptions.PreservePixelFormat,
                 BitmapCacheOption.OnLoad);
             foreach (var frame in decoder.Frames)
-            {
-                // Copy into an independent, frozen WriteableBitmap so the frame
-                // is not tied to the decoder's lifetime and is safe cross-thread.
                 images.Add(CloneFrozen(frame));
-            }
+        }
+        else if (webp != null)
+        {
+            // WebP (static or animated) — decode via Magick.NET with frame coalescing.
+            foreach (var f in WebpFrameLoader.LoadFrames(webp))
+                images.Add(f);
         }
         else
         {
@@ -105,6 +106,11 @@ public class SpriteAnimator : INotifyPropertyChanged
 
         Store(state, images);
     }
+
+    private static string? FirstFile(string dir, string pattern) =>
+        Directory.GetFiles(dir, pattern)
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
 
     private void Store(string state, List<BitmapSource> images)
     {
