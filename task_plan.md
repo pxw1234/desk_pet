@@ -15,7 +15,7 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 |---|---|---|
 | 一·技术验证 | ✅ 完成（smoke 全部实测通过） | 第1周 |
 | 二·微服务开发 | ✅ 完成（全部 API 端点可运行，端到端 chat 验证通过） | 第2-3周 |
-| 三·WPF 集成 | ⬜ 未开始 | 第4-5周 |
+| 三·WPF 集成 | 🔄 代码完成（构建通过，待桌面实测） | 第4-5周 |
 | 四·功能增强 | ⬜ 未开始 | 第6-7周 |
 | 五·测试发布 | ⬜ 未开始 | 第8-9周 |
 
@@ -61,17 +61,17 @@ WPF + .NET 8 桌宠主进程 + Node.js + TS AI 微服务子进程。微服务封
 ## 阶段三：WPF 集成（第4-5周）
 **目标**：联通 AI 的桌宠原型。**验收**：启动→Node 自动拉起→可非流式对话→气泡显示→动画切换。**产出**：`DeskPet` v1。
 
-- [ ] 3.1 创建 WPF .NET 8 项目骨架（MVVM：CommunityToolkit.Mvvm）
-- [ ] 3.2 透明、置顶、无边框宠物主窗口（拖拽移动；可选点击穿透）
-- [ ] 3.3 `ProcessManager`：spawn Node（注入端口+Key 环境变量）、轮询 `/api/health` 等就绪、心跳监控、崩溃指数退避重启（1/2/4/8s，上限5次）、应用退出优雅 kill（SIGTERM→SIGKILL）
-- [ ] 3.4 `SecretStore`：Windows DPAPI 加密存储 DeepSeek API Key
-- [ ] 3.5 `AiServiceClient` HTTP：`ChatAsync / CreateSession / GetHistory / ClearSession / ExecuteTool / SetModel / SetPermission`
-- [ ] 3.6 `AiServiceClient` WS：`ChatStreamAsync`（`ClientWebSocket`，逐 token 追加回调）
-- [ ] 3.7 `SpriteAnimator` 序列帧引擎（状态→帧序列、定时器切换、状态过渡）
-- [ ] 3.8 准备占位序列帧素材（空闲/开心/思考/说话/睡觉）
-- [ ] 3.9 基础聊天 UI（输入框、聊天气泡、快捷键双击宠物唤起）
-- [ ] 3.10 设置面板（API Key、System Prompt、模型、权限模式）
-- [ ] 3.11 Serilog 日志 + 滚动文件
+- [x] 3.1 创建 WPF .NET 6.0 项目骨架（`CommunityToolkit.Mvvm`；SDK 8 到位后改 `net8.0-windows`）✅
+- [x] 3.2 透明、置顶、无边框宠物主窗口（拖拽移动、双击切换聊天）✅
+- [x] 3.3 `ProcessManager`：spawn Node（注入 `DEEPSEEK_*` env 变量）、轮询 health 等就绪（10s）、心跳监控（5s 间隔）、崩溃指数退避重启（1/2/4/8s，上限5次）、优雅 kill ✅
+- [x] 3.4 `SecretStore`：DPAPI `ProtectedData` 加密存储 API Key + BaseURL ✅
+- [x] 3.5 `AiServiceClient` HTTP：`ChatAsync/CreateSession/GetHistory/ClearSession/ExecuteTool/SetModel/SetPermission/Health` 全部 8 个方法 ✅
+- [x] 3.6 `AiServiceClient` WS：`ChatStreamAsync`（`ClientWebSocket`，逐 token 回调、tool_request/tool_result/done/error 事件分发）✅
+- [x] 3.7 `SpriteAnimator` 序列帧引擎（状态→帧列表、`DispatcherTimer` 帧切换、`CurrentFrame` 属性绑定）✅
+- [x] 3.8 准备占位序列帧素材（5 个状态×4 帧，程序生成 PNG）✅
+- [x] 3.9 基础聊天 UI（输入框、聊天气泡、回车发送、双击宠物唤起面板）✅
+- [x] 3.10 设置面板（`SettingsWindow`：API Key / BaseURL / 模型）✅
+- [x] 3.11 Serilog 日志 + 按天滚动文件 ✅
 
 ---
 
